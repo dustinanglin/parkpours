@@ -90,7 +90,8 @@ Parks and drinks come from two places, merged in the app:
 Stamps, notes, photos and rankings are always personal and stay on the phone.
 
 **Scan a drink.** On a park's checklist, "Scan a drink" opens a camera with a
-box. Fit one drink's name and description in the box and capture: the first
+box. Drag the box's corners to fit one drink's name and description, then
+capture: the first
 line becomes the name and the rest the description, both of which you can
 correct before adding. The text is read on the phone; nothing is uploaded and
 no photo is kept. Scanned drinks are added as personal drinks.

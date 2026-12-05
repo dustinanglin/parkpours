@@ -26,6 +26,10 @@ struct MenuScanSheet: View {
     @State private var venue = ""
     @State private var nonAlcoholic = false
     @State private var addedCount = 0
+    /// The scan box once it has been resized; nil means the default box.
+    @State private var customBox: CGRect?
+    /// The box as it was when the current corner drag began.
+    @State private var dragStart: CGRect?
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -74,7 +78,7 @@ struct MenuScanSheet: View {
 
     private var cameraStage: some View {
         GeometryReader { geo in
-            let box = Self.scanBox(in: geo.size)
+            let box = currentBox(in: geo.size)
             ZStack {
                 LiveTextScanner(region: box, captureTrigger: captureTrigger) { blocks in
                     review(blocks)
@@ -97,7 +101,7 @@ struct MenuScanSheet: View {
                 VStack(spacing: 12) {
                     Text(emptyCapture
                          ? "No text was in the box. Move closer and hold steady."
-                         : "Fit one drink's name and description in the box. Pinch to zoom.")
+                         : "Drag the corners to fit one drink's name and description. Pinch to zoom.")
                         .font(.subheadline.weight(.medium))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.white)
@@ -130,9 +134,82 @@ struct MenuScanSheet: View {
                     .frame(minHeight: 44)
                     .padding(.bottom, 8)
                 }
+
+                // On top of everything, so the corners can always be grabbed.
+                ForEach(BoxCorner.allCases, id: \.self) { corner in
+                    cornerHandle(corner, box: box, bounds: geo.size)
+                }
             }
         }
         .background(Color.black)
+    }
+
+    // MARK: Scan box
+
+    /// One corner of the box. Dragging it moves that corner; the opposite
+    /// corner stays put. Only the corners take touches, so pinch-to-zoom
+    /// still works everywhere else.
+    private func cornerHandle(_ corner: BoxCorner, box: CGRect, bounds: CGSize) -> some View {
+        Circle()
+            .fill(Color.white)
+            .frame(width: 18, height: 18)
+            .shadow(color: .black.opacity(0.5), radius: 2)
+            .frame(width: 56, height: 56)
+            .contentShape(Rectangle())
+            .position(corner.point(in: box))
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let start = dragStart ?? box
+                        if dragStart == nil {
+                            dragStart = box
+                        }
+                        customBox = Self.resized(start, corner: corner, by: value.translation, in: bounds)
+                    }
+                    .onEnded { _ in
+                        dragStart = nil
+                    }
+            )
+            .accessibilityLabel("\(corner.label) corner of the scan box")
+            .accessibilityHint("Drag to resize the box")
+    }
+
+    /// The resized box if there is one and it still fits the view, otherwise
+    /// the default.
+    private func currentBox(in size: CGSize) -> CGRect {
+        let limits = Self.boxLimits(in: size)
+        if let customBox, limits.contains(customBox) {
+            return customBox
+        }
+        return Self.scanBox(in: size)
+    }
+
+    /// Where the box may go: inside the view, and clear of the shutter.
+    private static func boxLimits(in size: CGSize) -> CGRect {
+        let bottom = max(size.height - 150, size.height * 0.5)
+        return CGRect(x: 8, y: 8, width: max(size.width - 16, 0), height: max(bottom - 8, 0))
+    }
+
+    private static func resized(_ start: CGRect, corner: BoxCorner, by translation: CGSize, in size: CGSize) -> CGRect {
+        let limits = boxLimits(in: size)
+        let minWidth: CGFloat = 120
+        let minHeight: CGFloat = 56
+        var minX = start.minX
+        var maxX = start.maxX
+        var minY = start.minY
+        var maxY = start.maxY
+
+        if corner.isLeft {
+            minX = min(max(start.minX + translation.width, limits.minX), maxX - minWidth)
+        } else {
+            maxX = max(min(start.maxX + translation.width, limits.maxX), minX + minWidth)
+        }
+        if corner.isTop {
+            minY = min(max(start.minY + translation.height, limits.minY), maxY - minHeight)
+        } else {
+            maxY = max(min(start.maxY + translation.height, limits.maxY), minY + minHeight)
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// A wide box across the upper middle of the view: a drink entry on a
@@ -244,5 +321,30 @@ struct MenuScanSheet: View {
         } else {
             dismiss()
         }
+    }
+}
+
+private enum BoxCorner: CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    var isLeft: Bool {
+        self == .topLeft || self == .bottomLeft
+    }
+
+    var isTop: Bool {
+        self == .topLeft || self == .topRight
+    }
+
+    var label: String {
+        switch self {
+        case .topLeft: return "Top left"
+        case .topRight: return "Top right"
+        case .bottomLeft: return "Bottom left"
+        case .bottomRight: return "Bottom right"
+        }
+    }
+
+    func point(in box: CGRect) -> CGPoint {
+        CGPoint(x: isLeft ? box.minX : box.maxX, y: isTop ? box.minY : box.maxY)
     }
 }
