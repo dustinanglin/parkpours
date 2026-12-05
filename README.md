@@ -100,7 +100,9 @@ no photo is kept. Scanned drinks are added as personal drinks.
 change its name, venue, area or non-alcoholic tag, or delete it.
 
 **Curating the catalog.** With a GitHub token saved in the app (the same one
-used for bug reports), two more links appear on entry pages. "Publish to
+used for bug reports), the add and scan forms gain a "Publish to the official
+catalog" switch, which stays how you left it, and two more links appear on
+entry pages. "Publish to
 catalog" on a personal drink lets you tidy it and writes it into
 `catalog.json`. "Edit catalog entry" on a catalog drink changes it there, or
 retires it. A drink keeps its id through all of this, so stamps carry over.

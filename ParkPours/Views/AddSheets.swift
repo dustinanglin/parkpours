@@ -26,12 +26,21 @@ struct AddDrinkSheet: View {
 
     @State private var name = ""
     @State private var venue = ""
+    @State private var area = ""
     @State private var details = ""
     @State private var nonAlcoholic = false
+    @AppStorage(NewDrinkPublishing.preferenceKey) private var publishToCatalog = false
+    @State private var isSending = false
+    /// Set when the drink was saved here but publishing it failed.
+    @State private var publishFailure: String?
     @FocusState private var nameFocused: Bool
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isCurator: Bool {
+        NewDrinkPublishing.isCurator
     }
 
     var body: some View {
@@ -41,13 +50,24 @@ struct AddDrinkSheet: View {
                     TextField("Drink name", text: $name)
                         .focused($nameFocused)
                     TextField("Bar or restaurant (optional)", text: $venue)
+                    TextField("Land or area (optional)", text: $area)
                     TextField("Description (optional)", text: $details, axis: .vertical)
                         .lineLimit(2...6)
                     Toggle("Non-alcoholic", isOn: $nonAlcoholic)
                 } header: {
                     Text("Adding to \(park.name)")
                 } footer: {
-                    Text("The drink is yours only; it is not part of the official catalog.")
+                    if !isCurator {
+                        Text("The drink is yours only; it is not part of the official catalog.")
+                    }
+                }
+                .disabled(isSending || publishFailure != nil)
+
+                if let publishFailure {
+                    PublishFailureNotice(message: publishFailure)
+                } else if isCurator {
+                    PublishToCatalogToggle(isOn: $publishToCatalog)
+                        .disabled(isSending)
                 }
             }
             .navigationTitle("Add a drink")
@@ -59,21 +79,46 @@ struct AddDrinkSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        store.addDrink(
-                            name: trimmedName,
-                            venue: venue,
-                            details: details,
-                            nonAlcoholic: nonAlcoholic,
-                            to: park
-                        )
-                        dismiss()
+                    if isSending {
+                        ProgressView()
+                    } else if publishFailure != nil {
+                        Button("Done") {
+                            dismiss()
+                        }
+                    } else {
+                        Button("Add", action: add)
+                            .disabled(trimmedName.isEmpty)
                     }
-                    .disabled(trimmedName.isEmpty)
                 }
             }
             .onAppear {
                 nameFocused = true
+            }
+        }
+    }
+
+    private func add() {
+        guard let drink = store.addDrink(
+            name: trimmedName,
+            venue: venue,
+            area: area,
+            details: details,
+            nonAlcoholic: nonAlcoholic,
+            to: park
+        ) else { return }
+
+        guard isCurator, publishToCatalog else {
+            dismiss()
+            return
+        }
+        isSending = true
+        Task {
+            let failure = await NewDrinkPublishing.publish(drink, in: park, store: store)
+            isSending = false
+            if let failure {
+                publishFailure = failure
+            } else {
+                dismiss()
             }
         }
     }
