@@ -24,8 +24,15 @@ struct MenuScanSheet: View {
     @State private var name = ""
     @State private var details = ""
     @State private var venue = ""
+    @State private var area = ""
     @State private var nonAlcoholic = false
     @State private var addedCount = 0
+    @AppStorage(NewDrinkPublishing.preferenceKey) private var publishToCatalog = false
+    @State private var isSending = false
+    /// Set when the drink was saved here but publishing it failed.
+    @State private var publishFailure: String?
+    /// Where to go once a failed publish has been acknowledged.
+    @State private var scanAgainAfterNotice = false
     /// The scan box once it has been resized; nil means the default box.
     @State private var customBox: CGRect?
     /// The box as it was when the current corner drag began.
@@ -48,10 +55,14 @@ struct MenuScanSheet: View {
                     }
                     if stage == .review {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Add") {
-                                add(thenScanAgain: false)
+                            if isSending {
+                                ProgressView()
+                            } else if publishFailure == nil {
+                                Button("Add") {
+                                    add(thenScanAgain: false)
+                                }
+                                .disabled(trimmedName.isEmpty)
                             }
-                            .disabled(trimmedName.isEmpty)
                         }
                     }
                 }
@@ -263,14 +274,30 @@ struct MenuScanSheet: View {
                 TextField("Description (optional)", text: $details, axis: .vertical)
                     .lineLimit(2...6)
                 TextField("Bar or restaurant (optional)", text: $venue)
+                TextField("Land or area (optional)", text: $area)
                 Toggle("Non-alcoholic", isOn: $nonAlcoholic)
             } header: {
                 Text("Adding to \(park.name)")
             } footer: {
-                Text("Fix anything the camera got wrong. The drink is yours only; it is not part of the official catalog.")
+                Text(NewDrinkPublishing.isCurator
+                     ? "Fix anything the camera got wrong."
+                     : "Fix anything the camera got wrong. The drink is yours only; it is not part of the official catalog.")
+            }
+            .disabled(isSending || publishFailure != nil)
+
+            if let publishFailure {
+                PublishFailureNotice(message: publishFailure)
+                Section {
+                    Button(scanAgainAfterNotice ? "Continue scanning" : "Done") {
+                        finish(thenScanAgain: scanAgainAfterNotice)
+                    }
+                }
+            } else if NewDrinkPublishing.isCurator {
+                PublishToCatalogToggle(isOn: $publishToCatalog)
+                    .disabled(isSending)
             }
 
-            if lines.count > 1 {
+            if lines.count > 1, publishFailure == nil {
                 Section {
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                         Button {
@@ -288,7 +315,9 @@ struct MenuScanSheet: View {
                 }
             }
 
-            if stage == .review {
+            if publishFailure != nil || isSending {
+                EmptyView()
+            } else if stage == .review {
                 Section {
                     Button("Add and scan another") {
                         add(thenScanAgain: true)
@@ -311,11 +340,37 @@ struct MenuScanSheet: View {
     }
 
     private func add(thenScanAgain: Bool) {
-        guard !trimmedName.isEmpty else { return }
-        store.addDrink(name: trimmedName, venue: venue, details: details, nonAlcoholic: nonAlcoholic, to: park)
+        guard let drink = store.addDrink(
+            name: trimmedName,
+            venue: venue,
+            area: area,
+            details: details,
+            nonAlcoholic: nonAlcoholic,
+            to: park
+        ) else { return }
         addedCount += 1
+
+        guard NewDrinkPublishing.isCurator, publishToCatalog else {
+            finish(thenScanAgain: thenScanAgain)
+            return
+        }
+        isSending = true
+        Task {
+            let failure = await NewDrinkPublishing.publish(drink, in: park, store: store)
+            isSending = false
+            if let failure {
+                scanAgainAfterNotice = thenScanAgain
+                publishFailure = failure
+            } else {
+                finish(thenScanAgain: thenScanAgain)
+            }
+        }
+    }
+
+    private func finish(thenScanAgain: Bool) {
+        publishFailure = nil
         if thenScanAgain {
-            // The venue is kept: the next drink is usually on the same menu.
+            // Venue and area are kept: the next drink is usually on the same menu.
             emptyCapture = false
             stage = .camera
         } else {

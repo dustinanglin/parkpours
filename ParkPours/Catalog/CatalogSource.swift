@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Where the official catalog lives and how the app gets it.
 ///
@@ -116,5 +117,60 @@ struct CatalogPublisher {
         ]
         _ = try await api.send("PUT", file, payload, step: "Publishing to the catalog")
         return catalog
+    }
+}
+
+/// Curator only: publishing a drink to the official catalog as it is added.
+enum NewDrinkPublishing {
+    /// Remembers whether the "publish to catalog" switch was left on.
+    static let preferenceKey = "publishNewDrinksToCatalog"
+
+    /// A saved GitHub token is what makes someone a curator.
+    static var isCurator: Bool {
+        TokenStore.load() != nil
+    }
+
+    /// Publishes a drink that has just been added on this phone. Returns nil
+    /// on success, or a message saying why it was not published. Either way
+    /// the drink stays saved as a personal drink until the catalog has it.
+    @MainActor
+    static func publish(_ drink: Drink, in park: Park, store: PassportStore) async -> String? {
+        guard let token = TokenStore.load() else {
+            return "No GitHub token is saved."
+        }
+        do {
+            let published = try await CatalogPublisher(token: token).publish(drink, in: park)
+            store.adopt(published)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+}
+
+/// The curator's "publish to catalog" switch, shared by the add and scan forms.
+struct PublishToCatalogToggle: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Section {
+            Toggle("Publish to the official catalog", isOn: $isOn)
+        } footer: {
+            Text(isOn
+                 ? "The drink will be added to the catalog for everyone. For a scanned description, consider rewriting it in your own words first."
+                 : "Off: the drink stays on this phone. You can publish it later from its entry page.")
+        }
+    }
+}
+
+/// Shown when a drink was saved but could not be published.
+struct PublishFailureNotice: View {
+    let message: String
+
+    var body: some View {
+        Section {
+            Text("Saved on this phone, but not published to the catalog. \(message) You can publish it later from the drink's entry page.")
+                .foregroundStyle(.red)
+        }
     }
 }

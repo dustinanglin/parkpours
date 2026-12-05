@@ -202,14 +202,23 @@ final class PassportStore: ObservableObject {
 
     /// Adds a personal drink to a park, whether the park is from the catalog
     /// or one this person created.
-    func addDrink(name: String, venue: String, details: String = "", nonAlcoholic: Bool = false, to park: Park) {
+    /// Returns the new drink, or nil if the name was empty.
+    @discardableResult
+    func addDrink(
+        name: String,
+        venue: String,
+        area: String = "",
+        details: String = "",
+        nonAlcoholic: Bool = false,
+        to park: Park
+    ) -> Drink? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return nil }
         var drink = Drink(
             id: UUID().uuidString,
             name: trimmed,
             venue: venue.trimmingCharacters(in: .whitespacesAndNewlines),
-            area: "",
+            area: area.trimmingCharacters(in: .whitespacesAndNewlines),
             nonAlcoholic: nonAlcoholic
         )
         drink.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -219,6 +228,7 @@ final class PassportStore: ObservableObject {
             data.parks.append(Park(id: park.id, name: park.name, resort: park.resort, drinks: [drink]))
         }
         persist()
+        return drink
     }
 
     /// Replaces a personal drink with an edited copy (same id).
